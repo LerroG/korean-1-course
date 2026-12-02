@@ -1,6 +1,6 @@
 "use strict";
 
-const lessonWords = new Set("안녕|안녕하세요|안녕하십니까|자기소개|저|이름|사람|나라|어느|친구|씨|여러분|이름이 뭐예요?|어느 나라 사람이에요?|만나서 반가워요|직업이 뭐예요?|한국|미국|러시아|중국|베트남|멕시코|우즈베키스탄|학생|선생님|영어|동생".split("|"));
+const lessonWords = new Set("안녕|안녕하세요|안녕하십니까|자기소개|저|이름|사람|나라|어느|친구|씨|여러분|이름이 뭐예요?|어느 나라 사람이에요?|만나서 반가워요|직업이 뭐예요?|한국|미국|러시아|중국|베트남|멕시코|우즈베키스탄|프랑스|학생|대학생|선생님|영어|동생".split("|"));
 const familyWords = new Set("가족|부모님|아버지|어머니|동생|남동생|여동생|형|누나|오빠|언니|남자|여자|회사원|가수|배우|의사|직업|학생|대학생|선생님|사진|그리고|우리|제|가족 사진|우리 가족이에요|이 사람|누구예요?|이름이 뭐예요?|직업이 뭐예요?|만나서 반갑습니다|네|아니요|아니에요|소개하다|여기".split("|"));
 const preferencesWords = new Set([
   "일상생활", "노래", "드라마", "음식", "전화", "하다", "가다", "듣다", "먹다", "좋아하다",
@@ -66,7 +66,7 @@ const meetingWords = new Set([
   "같이 점심을 먹을까요?", "네, 좋아요.", "일곱 시에 만납시다.",
 ]);
 const words = vocabularyDecks.flatMap(deck => deck.entries.map(([ko, ru]) => ({ ko, ru })));
-const decks = [
+const courseOneDecks = [
   { title: "Все слова", words },
   { title: "Урок 1. Знакомство", words: words.filter(word => lessonWords.has(word.ko)) },
   { title: "Урок 2. Семья и профессии", words: words.filter(word => familyWords.has(word.ko)) },
@@ -84,7 +84,7 @@ const decks = [
   })),
 ];
 const lessonQuestions = [
-  ["Какая форма подходит к 저?", "저는", ["저은", "저이에요", "저예요"], "У слога 저 нет конечной согласной, поэтому частица 는."],
+  ["Добавь к 저 частицу темы.", "저는", ["저은", "저이", "저가"], "У слога 저 нет конечной согласной, поэтому частица 는."],
   ["Добавь частицу темы к 선생님.", "선생님은", ["선생님는", "선생님예요", "선생님이에요"], "Последний слог 님 заканчивается на ㅁ, поэтому частица 은."],
   ["Закончи предложение.\n저는 학생___.", "이에요", ["예요", "은", "는"], "Последний слог 생 заканчивается на ㅇ, поэтому нужна форма 이에요."],
   ["Закончи предложение.\n저는 리사___.", "예요", ["이에요", "은", "는"], "У слога 사 нет конечной согласной, поэтому нужна форма 예요."],
@@ -212,15 +212,36 @@ const testsByLesson = {
   "lesson-08": weekQuestions,
   "lesson-09": sportQuestions,
   "lesson-10": meetingQuestions,
+  ...Object.fromEntries(courseTwoLessons.map(lesson => [lesson.id, lesson.quiz])),
+};
+
+const courseTwoDecks = courseTwoLessons.flatMap(lesson => {
+  const title = "Урок " + lesson.number + ". " + lesson.title;
+  return [
+    { id: lesson.id, title, words: lesson.blocks.flatMap(block => block.words) },
+    ...lesson.blocks.map((block, index) => ({
+      ...block,
+      title: "Урок " + lesson.number + " · " + (index + 1) + ". " + block.title,
+    })),
+  ];
+});
+const courseTwoWords = courseTwoLessons.flatMap(lesson => lesson.blocks.flatMap(block => block.words));
+courseTwoDecks.unshift({ id: "all", title: "Все слова курса", words: courseTwoWords });
+const decksByCourse = {
+  1: courseOneDecks.map(deck => ({ ...deck, id: deck.title })),
+  2: courseTwoDecks,
 };
 
 const byId = id => document.getElementById(id);
-const views = [...document.querySelectorAll("[data-view]")];
+const sections = [...document.querySelectorAll(".top nav [data-section]")];
+const practiceSections = new Set(["cards", "tests", "words"]);
+const practiceReturns = { cards: byId("cards-return"), tests: byId("tests-return") };
+let practiceCourse;
+let returnSection = null;
 const reviewForm = byId("card-setup");
 const reviewOutput = byId("card-session");
 const testForm = byId("test-setup");
 const testOutput = byId("test-session");
-const drafts = document.querySelectorAll("[data-draft]");
 const prefix = "korean-exam:";
 const memory = new Map();
 let persistent = true;
@@ -308,21 +329,106 @@ function shuffled(values) {
   return result;
 }
 
+function routeFor(section, course) {
+  return course === 2 ? "course-2-" + section : section;
+}
+
+function courseKey(key, course) {
+  return course === 2 ? key + ":course-2" : key;
+}
+
 function deckAt(id) {
-  return decks[Number(byId(id).value)];
+  return decksByCourse[practiceCourse].find(deck => deck.id === byId(id).value);
+}
+
+function configurePractice(course) {
+  if (practiceCourse === course) return;
+  practiceCourse = course;
+  for (const label of document.querySelectorAll("[data-practice-course]")) {
+    label.textContent = course === 2 ? "Курс 2 · Корейский в жизни" : "Курс 1 · Основы";
+  }
+  for (const select of document.querySelectorAll("[data-decks]")) {
+    select.replaceChildren(...decksByCourse[course].map(deck => new Option(deck.title, deck.id)));
+  }
+  const options = course === 1 ? courseOneTestOptions : courseTwoLessons.map(lesson =>
+    new Option("Урок " + lesson.number + " · " + lesson.title, lesson.id)
+  );
+  testType.replaceChildren(...options, new Option("Слова · 10 вопросов", "words"));
+  setPracticeReturn("cards", null);
+  setPracticeReturn("tests", null);
+  closeReview(false);
+  closeTest(false);
+  updateTestOptions();
+  renderDictionary();
 }
 
 function showView() {
   const route = location.hash.slice(1);
-  const next = views.find(view => view.id === route) ?? views[0];
-  const sectionId = next.id.startsWith("lesson") ? "lesson" : next.id;
-  for (const view of views) view.hidden = view !== next;
+  const courseTwoRoute = route === "course-2" || route.startsWith("course-2-");
+  const section = courseTwoRoute ? route.slice("course-2-".length) : route;
+  const isLessonIndex = section === "lessons";
+  const id = practiceSections.has(section) ? section
+    : isLessonIndex ? (courseTwoRoute ? "course-2" : "home")
+    : route;
+  const next = views.find(view => view.id === id) ?? byId("courses");
+  const atCatalog = next.id === "courses";
+  const course = atCatalog ? (read("last-course", 1) === 2 ? 2 : 1) : (courseTwoRoute ? 2 : 1);
+  if (!atCatalog && read("last-course", 1) !== course) write("last-course", course);
+  configurePractice(course);
+
+  for (const view of views) {
+    if (!view.hidden && view !== next) {
+      for (const audio of view.querySelectorAll("audio")) {
+        if (!audio.paused) audio.pause();
+      }
+    }
+    view.hidden = view !== next;
+  }
+  const activeSection = atCatalog ? "courses" : practiceSections.has(next.id) ? next.id : "lessons";
+  for (const link of sections) {
+    link.href = "#" + routeFor(link.dataset.section, course);
+  }
   for (const link of document.querySelectorAll(".top nav a")) {
-    if (link.hash === "#" + sectionId) link.setAttribute("aria-current", "page");
+    if ((link.dataset.section ?? "courses") === activeSection) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+
+  const courseLessons = lessonsByCourse[course];
+  const lastLessonKey = courseKey("last-lesson", course);
+  if (courseLessons.includes(next)) write(lastLessonKey, next.id);
+  const continueLink = byId(course === 2 ? "continue-course-2" : "continue-lesson");
+  const lastIndex = courseLessons.findIndex(view => view.id === read(lastLessonKey, null));
+  continueLink.href = "#" + courseLessons[Math.max(0, lastIndex)].id;
+  continueLink.textContent = lastIndex < 0 ? "Начать с урока 1" : "Продолжить · урок " + (lastIndex + 1);
   updateAvailability();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  updateVocabularyProgress();
+  const target = isLessonIndex ? byId(route) : byId(returnSection);
+  returnSection = null;
+  if (target && next.contains(target)) {
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+  } else {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+}
+
+function setPracticeReturn(destination, link) {
+  const back = practiceReturns[destination];
+  back.hidden = !link;
+  if (link) {
+    back.href = "#" + link.closest("[data-view]").id;
+    back.dataset.returnSection = link.closest(".lesson-block").id;
+  }
+}
+
+function addPracticeReturn(result, destination) {
+  const back = practiceReturns[destination];
+  if (back.hidden) return;
+  const resultLink = back.cloneNode(true);
+  resultLink.removeAttribute("id");
+  resultLink.className = "button secondary";
+  result.querySelector(".actions").prepend(resultLink);
 }
 
 function cardId(word, direction) {
@@ -330,7 +436,7 @@ function cardId(word, direction) {
 }
 
 function reviewQueue() {
-  const progress = read("reviews", {});
+  const progress = read(courseKey("reviews", practiceCourse), {});
   const direction = byId("card-direction").value;
   const now = Date.now();
   const due = [];
@@ -350,8 +456,10 @@ function updateAvailability() {
   const queue = reviewQueue();
   byId("card-availability").textContent = "К повторению: " + queue.due.length + " · Новые: " + queue.fresh.length;
   const now = Date.now();
-  const due = Object.values(read("reviews", {})).filter(record => record.due <= now).length;
-  byId("home-review").textContent = due ? "К повторению: " + due : "До 20 карточек за занятие";
+  for (const [course, id] of [[1, "home-review"], [2, "course-2-review"]]) {
+    const due = Object.values(read(courseKey("reviews", course), {})).filter(record => record.due <= now).length;
+    byId(id).textContent = due ? "К повторению: " + due : "До 20 карточек за занятие";
+  }
 }
 
 function intervalLabel(interval) {
@@ -370,11 +478,11 @@ function sessionHeader(current, total, stop) {
   return [head, progress];
 }
 
-function closeReview() {
+function closeReview(focus = true) {
   reviewOutput.hidden = true;
   reviewForm.hidden = false;
   updateAvailability();
-  byId("card-deck").focus();
+  if (focus) byId("card-deck").focus();
 }
 
 function startReview(event) {
@@ -382,6 +490,7 @@ function startReview(event) {
   const { direction, due, fresh } = reviewQueue();
   const session = {
     direction,
+    progressKey: courseKey("reviews", practiceCourse),
     queue: due.concat(shuffled(fresh)).slice(0, 20),
     index: 0,
   };
@@ -397,7 +506,9 @@ function renderCard(session) {
       ? "Оценено карточек: " + session.index + ". Они появятся снова в назначенное время."
       : "Карточки в этой теме и направлении ещё не подошли к повторению.";
     const close = button("К выбору темы", closeReview, "button primary");
-    reviewOutput.replaceChildren(panel(session.index ? "Занятие завершено" : "На сейчас всё", finishMessage, close));
+    const result = panel(session.index ? "Занятие завершено" : "На сейчас всё", finishMessage, close);
+    addPracticeReturn(result, "cards");
+    reviewOutput.replaceChildren(result);
     close.focus();
     return;
   }
@@ -419,9 +530,9 @@ function renderCard(session) {
     const previous = card.previous?.interval >= day ? card.previous.interval : 0;
     const interval = Math.min(90 * day, rating.interval(previous));
     const control = button(rating.label, () => {
-      const progress = read("reviews", {});
+      const progress = read(session.progressKey, {});
       progress[card.id] = { due: Date.now() + interval, interval };
-      write("reviews", progress);
+      write(session.progressKey, progress);
       updateAvailability();
       session.index++;
       renderCard(session);
@@ -452,10 +563,10 @@ function wordsQuestions(selectedDeck) {
   });
 }
 
-function closeTest() {
+function closeTest(focus = true) {
   testOutput.hidden = true;
   testForm.hidden = false;
-  byId("test-type").focus();
+  if (focus) byId("test-type").focus();
 }
 
 function startTest(questions) {
@@ -511,6 +622,7 @@ function showResult(session) {
   const score = session.questions.length - session.missed.length;
   const close = button("К выбору теста", closeTest);
   const result = panel("Верных ответов: " + score + " из " + session.questions.length, "", close);
+  addPracticeReturn(result, "tests");
   if (session.missed.length) {
     const missed = element("ul", "", "results");
     for (const { question, value } of session.missed) {
@@ -521,43 +633,188 @@ function showResult(session) {
     result.insertBefore(missed, result.querySelector(".actions"));
   }
   testOutput.replaceChildren(result);
-  result.querySelector("button").focus();
+  result.querySelector(".actions :is(button, a)").focus();
 }
 
-function renderDictionary() {
-  const query = byId("word-search").value.trim().toLowerCase().normalize("NFC");
-  const found = deckAt("word-deck").words.filter(word => word.ko.includes(query) || word.ru.toLowerCase().includes(query));
-  byId("word-count").textContent = found.length ? "Найдено: " + found.length : "По этому запросу ничего не найдено.";
-  const entries = found.map(word => {
+function wordItems(entries) {
+  return entries.map(word => {
     const item = document.createElement("li");
     const ko = element("b", word.ko);
     ko.lang = "ko";
     item.append(ko, element("span", word.ru));
     return item;
   });
-  byId("word-list").replaceChildren(...entries);
 }
 
-for (const select of document.querySelectorAll("[data-decks]")) {
-  decks.forEach((deck, index) => select.add(new Option(deck.title, index)));
+function renderDictionary() {
+  const query = byId("word-search").value.trim().toLowerCase().normalize("NFC");
+  const found = deckAt("word-deck").words.filter(word => word.ko.includes(query) || word.ru.toLowerCase().includes(query));
+  byId("word-count").textContent = found.length ? "Найдено: " + found.length : "По этому запросу ничего не найдено.";
+  byId("word-list").replaceChildren(...wordItems(found));
 }
+
+function studyLink(text, destination, className) {
+  const link = element("a", text, className);
+  link.href = "#" + destination;
+  return link;
+}
+
+function renderVocabularyStage(block, index) {
+  const details = element("details", "", "vocabulary-stage");
+  const summary = element("summary", "");
+  summary.append(element("span", (index + 1) + ". " + block.title),
+    element("span", "", "stage-status"));
+  details.open = index === 0;
+  details.dataset.stage = block.id;
+
+  const list = element("ul", "", "word-list");
+  list.append(...wordItems(block.words));
+  const review = studyLink("Карточки блока", "course-2-cards", "button secondary");
+  review.dataset.cardDeck = block.id;
+  const mark = button("Отметить как изученный", () => {
+    const studied = read("vocabulary:course-2", {});
+    if (studied[block.id]) delete studied[block.id];
+    else studied[block.id] = true;
+    write("vocabulary:course-2", studied);
+    updateVocabularyProgress();
+  });
+  mark.dataset.stageToggle = "";
+  mark.setAttribute("aria-label", "Отметить блок «" + block.title + "» как изученный");
+  const actions = element("div", "", "actions");
+  actions.append(review, mark);
+  details.append(summary, list, actions);
+  return details;
+}
+
+function updateVocabularyProgress() {
+  const studied = read("vocabulary:course-2", {});
+  let count = 0;
+  for (const stage of vocabularyStages) {
+    const done = Boolean(studied[stage.dataset.stage]);
+    stage.querySelector("[data-stage-toggle]").setAttribute("aria-pressed", String(done));
+    stage.querySelector(".stage-status").textContent = done ? "Изучен" : "";
+    if (done) count++;
+  }
+  byId("course-2-vocabulary-progress").textContent = "Изучено блоков " + count + " из " + vocabularyStages.length;
+}
+
+function renderCourseTwo() {
+  const template = byId("course-2-lesson-template").content.firstElementChild;
+  const tiles = byId("course-2-tiles");
+  const lessonPages = document.createDocumentFragment();
+  for (const [index, lesson] of courseTwoLessons.entries()) {
+    const page = template.cloneNode(true);
+    page.id = lesson.id;
+    page.querySelector("[data-lesson-number]").textContent = "Курс 2 · Урок " + lesson.number + " из " + courseTwoLessons.length;
+    page.querySelector("[data-lesson-ko]").textContent = lesson.ko;
+    page.querySelector("[data-lesson-title]").textContent = lesson.title;
+    page.querySelector("[data-lesson-goal]").textContent = lesson.goal;
+    for (const section of page.querySelectorAll("[data-lesson-section]")) {
+      section.id = lesson.id + "-" + section.dataset.lessonSection;
+    }
+    for (const jump of page.querySelectorAll("[data-jump]")) {
+      jump.dataset.jump = lesson.id + "-" + jump.dataset.jump;
+    }
+    page.querySelector("[data-card-deck]").dataset.cardDeck = lesson.id;
+    page.querySelector(".vocabulary-stages").append(...lesson.blocks.map(renderVocabularyStage));
+    page.querySelector("[data-test]").dataset.test = lesson.id;
+    for (const [pattern, description, sample, translation] of lesson.grammar) {
+      const rule = element("div", "");
+      const heading = element("h3", pattern);
+      const example = element("p", sample, "course-rule-example");
+      heading.lang = example.lang = "ko";
+      rule.append(heading, element("p", description), example, element("p", translation, "muted"));
+      page.querySelector(".rules").append(rule);
+    }
+    page.querySelector(".course-passage").textContent = lesson.reading.text;
+    page.querySelector("[data-reading-questions]").append(...lesson.reading.questions.map(question => element("li", question)));
+    page.querySelector("[data-reading-answers]").append(...lesson.reading.answers.map(answer => element("li", answer)));
+    page.querySelector("[data-writing-prompt]").textContent = lesson.writing[0];
+    page.querySelector("[data-writing-example]").textContent = lesson.writing[1];
+    const draft = page.querySelector("[data-draft]");
+    draft.id = draft.dataset.draft = lesson.id + "-draft";
+    page.querySelector("[data-writing-label]").htmlFor = draft.id;
+
+    const pagination = page.querySelector(".lesson-pagination");
+    const previous = courseTwoLessons[index - 1];
+    const next = courseTwoLessons[index + 1];
+    if (previous) pagination.append(studyLink("Предыдущий урок", previous.id, "button secondary"));
+    pagination.append(next ? studyLink("Следующий урок", next.id, "button primary")
+      : studyLink("Все уроки курса 2", "course-2-lessons", "button primary"));
+    lessonPages.append(page);
+
+    const tile = studyLink("", lesson.id, "tile");
+    tile.append(element("span", "Урок " + lesson.number, "eyebrow"),
+      element("h3", lesson.title), element("p", lesson.goal),
+      element("span", "Открыть урок", "tile-link"));
+    tiles.append(tile);
+  }
+  byId("course-2-lesson-template").after(lessonPages);
+  byId("course-2-summary").textContent = "Курс 2 · " + courseTwoLessons.length + " уроков · "
+    + courseTwoWords.length + " слов и выражений";
+}
+
+renderCourseTwo();
+const views = [...document.querySelectorAll("[data-view]")];
+const lessonsByCourse = {
+  1: views.filter(view => view.id.startsWith("lesson")),
+  2: courseTwoLessons.map(lesson => byId(lesson.id)),
+};
+const vocabularyStages = [...document.querySelectorAll("[data-stage]")];
+const testType = byId("test-type");
+const courseOneTestOptions = [...testType.options].filter(option => option.value !== "words");
+
 for (const jump of document.querySelectorAll("[data-jump]")) {
-  jump.addEventListener("click", () => byId(jump.dataset.jump).scrollIntoView());
+  jump.addEventListener("click", () => {
+    const target = byId(jump.dataset.jump);
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+  });
 }
-for (const draft of drafts) {
+for (const control of document.querySelectorAll("[data-audio-start]")) {
+  control.addEventListener("click", () => {
+    const audio = control.closest(".lesson-block").querySelector("audio");
+    audio.currentTime = Number(control.dataset.audioStart);
+    audio.focus({ preventScroll: true });
+  });
+}
+document.addEventListener("click", event => {
+  const back = event.target.closest("[data-return-section]");
+  if (back) returnSection = back.dataset.returnSection;
+});
+for (const link of sections) {
+  const destination = link.dataset.section;
+  if (Object.hasOwn(practiceReturns, destination)) {
+    link.addEventListener("click", () => {
+      if (practiceReturns[destination].hidden) return;
+      setPracticeReturn(destination, null);
+      if (destination === "cards") closeReview(false);
+      else closeTest(false);
+    });
+  }
+  if (destination === "lessons") {
+    link.addEventListener("click", event => {
+      if (location.hash !== link.hash) return;
+      event.preventDefault();
+      showView();
+    });
+  }
+}
+for (const draft of document.querySelectorAll("[data-draft]")) {
   const key = draft.dataset.draft;
   draft.value = read(key, "");
   draft.addEventListener("input", () => write(key, draft.value));
 }
 reviewForm.addEventListener("submit", startReview);
 reviewForm.addEventListener("change", updateAvailability);
-const testType = byId("test-type");
 function updateTestOptions() {
   byId("test-deck-label").hidden = testType.value !== "words";
 }
 testType.addEventListener("change", updateTestOptions);
 for (const link of document.querySelectorAll("[data-test]")) {
   link.addEventListener("click", () => {
+    setPracticeReturn("tests", link);
     testType.value = link.dataset.test;
     updateTestOptions();
     testOutput.hidden = true;
@@ -566,7 +823,8 @@ for (const link of document.querySelectorAll("[data-test]")) {
 }
 for (const link of document.querySelectorAll("[data-card-deck]")) {
   link.addEventListener("click", () => {
-    byId("card-deck").value = decks.findIndex(deck => deck.title === link.dataset.cardDeck);
+    setPracticeReturn("cards", link);
+    byId("card-deck").value = link.dataset.cardDeck;
     reviewOutput.hidden = true;
     reviewForm.hidden = false;
     updateAvailability();
@@ -580,8 +838,10 @@ testForm.addEventListener("submit", event => {
 byId("word-deck").addEventListener("change", renderDictionary);
 byId("word-search").addEventListener("input", renderDictionary);
 window.addEventListener("hashchange", showView);
-window.addEventListener("storage", updateAvailability);
+window.addEventListener("storage", () => {
+  updateAvailability();
+  updateVocabularyProgress();
+});
 document.addEventListener("visibilitychange", updateAvailability);
 window.setInterval(updateAvailability, minute);
-renderDictionary();
 showView();
